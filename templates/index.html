@@ -1,0 +1,101 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Watch Marvel Movies</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <header class="header">
+        <img src="https://upload.wikimedia.org/wikipedia/commons/b/b9/Marvel_Logo.svg" height="50">
+        <form class="search" action="/" method="get" role="search">
+            <input type="search" id="search" name="q" placeholder="Search movies and series" aria-label="Search movies and series" autocomplete="off">
+        </form>
+        <a class="nav-link" href="/">Home</a>
+    </header>
+
+    <main>
+        {% for phase, movies in catalogs.items() %}
+        <section class="catalog">
+            <h2>{{ phase }}</h2>
+
+            <div class="catalog-row">
+                <button class="arrow previous">&#10094;</button>
+
+                <div class="movies">
+                    {% for movie in movies %}
+                    <a class="movie" href="/watch/{{ movie.imdb_id }}{% if movie.media_type == 'series' %}?season={{ movie.season }}&amp;episode=1{% endif %}">
+                        <img src="{{ movie.thumbnail_url }}"
+                             alt="{{ movie.title }}"
+                             loading="lazy">
+
+                        <div class="movie-info">
+                            <h3>{{ movie.title }}</h3>
+                        </div>
+                    </a>
+                    {% endfor %}
+                </div>
+
+                <button class="arrow next">&#10095;</button>
+            </div>
+        </section>
+        {% endfor %}
+        <div class="search-results" id="search-results" hidden></div>
+        <p id="no-results" hidden>No movies or series found.</p>
+    </main>
+
+    <script>
+        const search = document.querySelector("#search");
+        const catalogs = document.querySelectorAll(".catalog");
+        const movies = document.querySelectorAll(".catalog .movie");
+        const results = document.querySelector("#search-results");
+        const noResults = document.querySelector("#no-results");
+
+        function filterMovies() {
+            const query = search.value.toLowerCase().trim();
+            results.replaceChildren();
+
+            catalogs.forEach(catalog => {
+                catalog.hidden = query !== "";
+            });
+
+            if (query) {
+                movies.forEach(movie => {
+                    const title = movie.querySelector("h3").textContent.toLowerCase();
+
+                    if (title.includes(query)) {
+                        results.appendChild(movie.cloneNode(true));
+                    }
+                });
+            }
+
+            results.hidden = !query;
+            noResults.hidden = !query || results.children.length > 0;
+        }
+
+        search.value = new URLSearchParams(location.search).get("q") || "";
+        search.addEventListener("input", filterMovies);
+        filterMovies();
+
+        document.querySelectorAll(".catalog-row").forEach(row => {
+            const movies = row.querySelector(".movies");
+
+            row.querySelector(".previous").onclick = () => {
+                movies.scrollBy({
+                    left: -movies.clientWidth * 0.85,
+                    behavior: "smooth"
+                });
+            };
+
+            row.querySelector(".next").onclick = () => {
+                movies.scrollBy({
+                    left: movies.clientWidth * 0.85,
+                    behavior: "smooth"
+                });
+            };
+        });
+    </script>
+</body>
+</html>

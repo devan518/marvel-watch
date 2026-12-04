@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Watch Party</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <header class="header">
+        <img src="https://upload.wikimedia.org/wikipedia/commons/b/b9/Marvel_Logo.svg" height="50">
+        <a class="nav-link" href="/">Home</a>
+    </header>
+
+    <main class="party-page" data-id="{{ party_id }}">
+        <div class="party-toolbar">
+            <h1>Watch Party</h1>
+            <button class="party-button" id="invite">Copy invite link</button>
+            <span id="connection-status">Not connected</span>
+        </div>
+
+        <form class="party-join" id="join-form">
+            <label for="username">Choose a temporary username</label>
+            <input id="username" maxlength="24" required autocomplete="off">
+            <button class="party-button">Join party</button>
+        </form>
+
+        <div id="party-room" hidden>
+            <div class="party-layout">
+                <section class="party-video">
+                    <div class="party-toolbar">
+                        <h2 id="movie-title"></h2>
+                        <button class="party-button" id="change-movie" hidden>Change movie</button>
+                    </div>
+
+                    <form class="party-picker" id="movie-picker" hidden>
+                        <input id="movie-search" type="search" placeholder="Search movies and series" aria-label="Search movies and series">
+                        <select id="movie-select" aria-label="Movie or season">
+                            {% for movie in movies %}
+                            <option value="{{ movie.id }}" data-type="{{ movie.media_type }}">{{ movie.title }}</option>
+                            {% endfor %}
+                        </select>
+                        <label id="episode-label" hidden>Episode <input id="movie-episode" type="number" min="1" max="10000" value="1"></label>
+                        <button class="party-button">Watch together</button>
+                    </form>
+
+                    <iframe id="party-player" title="Watch party player" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>
+                    <p class="party-hint" id="sync-status">Waiting for player...</p>
+                    <button class="party-button" id="resync">Resync playback</button>
+                </section>
+
+                <aside class="party-chat">
+                    <div class="party-chat-header">
+                        <h2>Live chat</h2>
+                        <span id="member-count"></span>
+                        <p id="member-list"></p>
+                    </div>
+                    <div class="chat-messages" id="chat-messages" role="log" aria-live="polite"></div>
+                    <div id="reply-preview" hidden>
+                        <span id="reply-text"></span>
+                        <button id="cancel-reply" type="button" aria-label="Cancel reply">✕</button>
+                    </div>
+                    <form class="chat-form" id="chat-form">
+                        <input id="chat-input" maxlength="500" autocomplete="off" placeholder="Send a message" aria-label="Chat message" required>
+                        <button class="party-button">Send</button>
+                    </form>
+                </aside>
+            </div>
+        </div>
+    </main>
+
+    <script src="/static/watch_party.js"></script>
+</body>
+</html>

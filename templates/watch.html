@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ title }}</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <header class="header">
+        <img src="https://upload.wikimedia.org/wikipedia/commons/b/b9/Marvel_Logo.svg" height="50">
+        <form class="search" action="/" method="get" role="search">
+            <input type="search" name="q" placeholder="Search movies and series" aria-label="Search movies and series" autocomplete="off">
+        </form>
+        <a class="nav-link" href="/">Home</a>
+    </header>
+
+    <main class="watch-page">
+        <h1>{{ title }}</h1>
+
+        <button class="party-button" id="start-party" type="button">Start watch party</button>
+
+        {% if movie.media_type == 'series' %}
+        <form class="watch-controls" method="get" action="/watch/{{ id }}">
+            <label for="season">Season</label>
+            <select id="season" name="season">
+                {% for number in seasons %}
+                <option value="{{ number }}" {% if number == season %}selected{% endif %}>{{ number }}</option>
+                {% endfor %}
+            </select>
+
+            <label for="episode">Episode</label>
+            <input id="episode" name="episode" type="number" min="1" value="{{ episode }}" required>
+            <button type="submit">Watch</button>
+        </form>
+        {% endif %}
+
+        <iframe
+            {% if movie.media_type == 'series' %}
+            src="https://bingeapi.st/embed/tv/{{ id }}/{{ season }}/{{ episode }}?sub_lang=eng&sub_os=1&color=3b82f6&bg=5675a9&right_click=0"
+            {% else %}
+            src="https://bingeapi.st/embed/movie/{{ id }}?sub_lang=eng&sub_os=1&color=3b82f6&bg=5675a9&right_click=0"
+            {% endif %}
+            title="{{ title }}"
+            width="100%"
+            frameborder="0"
+            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+            allowfullscreen>
+        </iframe>
+    </main>
+    <script>
+        document.querySelector("#start-party").onclick = async function () {
+            this.disabled = true;
+
+            try {
+                const response = await fetch("/watch-party/create", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({movie_id: {{ movie.id }}, episode: {{ episode or 1 }}})
+                });
+
+                if (!response.ok) throw new Error("Could not create watch party");
+
+                const party = await response.json();
+                sessionStorage.setItem("party-host-" + party.id, party.host_token);
+                location.href = "/watch-party?id=" + party.id;
+            } catch (error) {
+                alert(error.message);
+                this.disabled = false;
+            }
+        };
+    </script>
+</body>
+</html>
