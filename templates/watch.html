@@ -16,9 +16,13 @@
     </header>
 
     <main class="watch-page">
-        <h1>{{ title }}</h1>
-
-        <button class="party-button" id="start-party" type="button">Start watch party</button>
+        <div class="watch-title">
+            <h1>{{ title }}</h1>
+            <a class="imdb-rating" id="imdb-rating" href="https://www.imdb.com/title/{{ id }}/" target="_blank" rel="noopener" data-id="{{ id }}" data-type="{{ movie.media_type }}" title="View IMDb rating">
+                <span class="imdb-icon">IMDb</span>
+                <span id="rating-value">—</span>
+            </a>
+        </div>
 
         {% if movie.media_type == 'series' %}
         <form class="watch-controls" method="get" action="/watch/{{ id }}">
@@ -47,8 +51,23 @@
             allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
             allowfullscreen>
         </iframe>
+
+        <button class="party-button" id="start-party" type="button" data-movie-id="{{ movie.id }}" data-episode="{{ episode or 1 }}">Start watch party</button>
+
+        <p class="watch-description">{{ movie.description }}</p>
     </main>
     <script>
+        const rating = document.querySelector("#imdb-rating");
+        fetch("https://v3-cinemeta.strem.io/meta/" + rating.dataset.type + "/" + rating.dataset.id + ".json")
+            .then(response => response.ok ? response.json() : null)
+            .then(data => {
+                const value = Number(data?.meta?.imdbRating);
+                if (value > 0 && value <= 10) {
+                    document.querySelector("#rating-value").textContent = value.toFixed(1) + "/10";
+                }
+            })
+            .catch(() => {});
+
         document.querySelector("#start-party").onclick = async function () {
             this.disabled = true;
 
@@ -56,7 +75,7 @@
                 const response = await fetch("/watch-party/create", {
                     method: "POST",
                     headers: {"Content-Type": "application/json"},
-                    body: JSON.stringify({movie_id: {{ movie.id }}, episode: {{ episode or 1 }}})
+                    body: JSON.stringify({movie_id: Number(this.dataset.movieId), episode: Number(this.dataset.episode)})
                 });
 
                 if (!response.ok) throw new Error("Could not create watch party");

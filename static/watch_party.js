@@ -22,6 +22,7 @@ let playerPlaying = false;
 let ignoreUntil = 0;
 let lastHeartbeat = 0;
 let replyTo = null;
+let roomClosed = false;
 
 username.value = sessionStorage.getItem("party-name-" + roomId) || "Guest-" + Math.floor(1000 + Math.random() * 9000);
 
@@ -201,12 +202,21 @@ function connect() {
             }
         } else if (data.type === "chat") {
             addMessage(data.message);
+        } else if (data.type === "closed") {
+            roomClosed = true;
+            connectionStatus.textContent = data.reason;
         }
     };
 
-    socket.onclose = () => {
-        connectionStatus.textContent = "Disconnected — join again to reconnect";
-        joinForm.hidden = false;
+    socket.onclose = event => {
+        if (roomClosed || event.code === 4000) {
+            connectionStatus.textContent = "Watch party closed after 10 minutes of paused playback.";
+            joinForm.hidden = true;
+            document.querySelector("#invite").hidden = true;
+        } else {
+            connectionStatus.textContent = "Disconnected — join again to reconnect";
+            joinForm.hidden = false;
+        }
         partyRoom.hidden = true;
         playerReady = false;
         player.src = "about:blank";

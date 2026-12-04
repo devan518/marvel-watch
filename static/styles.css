@@ -201,6 +201,44 @@ main {
     margin: 0 auto;
 }
 
+.watch-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.watch-title h1 {
+    margin: 0;
+}
+
+.imdb-rating {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #eee;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.imdb-icon {
+    padding: 4px 6px;
+    border-radius: 3px;
+    background: #f5c518;
+    color: #111;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.watch-description {
+    color: #ccc;
+    font-size: 15px;
+    line-height: 1.6;
+    margin: 0;
+}
+
 .watch-page iframe {
     display: block;
     width: 100%;
@@ -248,7 +286,7 @@ main {
 }
 
 .watch-page #start-party {
-    margin-bottom: 16px;
+    margin: 16px 0;
 }
 
 .party-page {
