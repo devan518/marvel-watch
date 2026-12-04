@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ 'Sign up' if signup else 'Log in' }} | Marvel Watch</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <header class="header">
+        <img src="https://upload.wikimedia.org/wikipedia/commons/b/b9/Marvel_Logo.svg" height="50" alt="Marvel">
+        <a class="nav-link" href="/">Home</a>
+    </header>
+    <main class="account-page">
+        <h1>{{ 'Create an account' if signup else 'Log in' }}</h1>
+        <form class="account-form" id="account-form" data-mode="{{ 'signup' if signup else 'login' }}">
+            {% if signup %}
+            <label for="username">Username</label>
+            <input id="username" name="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_\-]{3,24}" autocomplete="username" required>
+            {% endif %}
+            <label for="email">Email</label>
+            <input id="email" name="email" type="email" maxlength="254" autocomplete="email" required>
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" {% if signup %}minlength="8"{% endif %} maxlength="128" autocomplete="{{ 'new-password' if signup else 'current-password' }}" required>
+            <button class="party-button" type="submit">{{ 'Sign up' if signup else 'Log in' }}</button>
+            <p class="account-message" id="account-message" role="status"></p>
+        </form>
+        {% if signup %}
+        <p>Already have an account? <a href="/login">Log in</a></p>
+        {% else %}
+        <p>New to Marvel Watch? <a href="/signup">Create an account</a></p>
+        {% endif %}
+    </main>
+    <script>
+        const form = document.querySelector("#account-form");
+        const message = document.querySelector("#account-message");
+        if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+        form.onsubmit = async event => {
+            event.preventDefault();
+            const button = form.querySelector("button");
+            button.disabled = true;
+            message.textContent = "Please wait...";
+            try {
+                const response = await fetch("/api/" + form.dataset.mode, {
+                    method: "POST", headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify(Object.fromEntries(new FormData(form)))
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check your details.");
+                if (data.signed_in) location.href = "/";
+                else message.textContent = data.message;
+            } catch (error) {
+                message.textContent = error.message;
+            } finally {
+                button.disabled = false;
+            }
+        };
+    </script>
+</body>
+</html>

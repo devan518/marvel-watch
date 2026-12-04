@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, Response, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 import sqlite3
@@ -7,6 +7,16 @@ from secrets import token_urlsafe
 import asyncio
 import math
 import time
+import os
+from datetime import datetime, timezone
+from typing import Literal
+from urllib.parse import urlsplit
+from dotenv import load_dotenv
+from supabase import create_client
+from supabase.client import ClientOptions
+from supabase_auth.errors import AuthApiError
+
+load_dotenv()
 
 app = FastAPI()
 
@@ -84,6 +94,208 @@ def watch(request: Request, imdb_id: str, season: int | None = Query(None, ge=1)
         }
     )
 
+# Accounts and personal library
+
+class LoginDetails(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class SignupDetails(LoginDetails):
+    username: str = Field(pattern=r"^[A-Za-z0-9_-]{3,24}$")
+    password: str = Field(min_length=8, max_length=128)
+
+
+class LibraryUpdate(BaseModel):
+    in_watchlist: bool | None = None
+    watched: bool | None = None
+    episode: int | None = Field(default=None, ge=1, le=10000)
+    position: float | None = Field(default=None, ge=0, le=86400, allow_inf_nan=False)
+    duration: float | None = Field(default=None, ge=0, le=86400, allow_inf_nan=False)
+
+
+class SettingsUpdate(BaseModel):
+    watch_order: Literal["timeline", "phase"]
+
+
+def accounts_configured():
+    return bool(os.getenv("SUPABASE_URL") and os.getenv("SUPABASE_KEY"))
+
+
+def account_client():
+    if not accounts_configured():
+        raise HTTPException(503, "Accounts are not configured yet")
+
+    return create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"], options=ClientOptions(
+        persist_session=False, auto_refresh_token=False, flow_type="implicit", postgrest_client_timeout=10
+    ))
+
+
+def protect_origin(request):
+    origin = request.headers.get("origin")
+    if origin and urlsplit(origin).netloc.lower() != request.headers.get("host", "").lower():
+        raise HTTPException(403, "Invalid request origin")
+
+
+def save_session(request, response, session):
+    secure = request.url.scheme == "https" or os.getenv("RENDER") == "true"
+    response.set_cookie("mw_access", session.access_token, max_age=session.expires_in, httponly=True, secure=secure, samesite="lax")
+    response.set_cookie("mw_refresh", session.refresh_token, max_age=30 * 86400, httponly=True, secure=secure, samesite="lax")
+
+
+def account_session(request, response):
+    access = request.cookies.get("mw_access")
+    refresh = request.cookies.get("mw_refresh")
+    if not accounts_configured() or not (access or refresh):
+        return None, None
+
+    client = account_client()
+    user = None
+
+    if access:
+        try:
+            user = client.auth.get_user(access).user
+        except AuthApiError:
+            pass
+
+    if user is None and refresh:
+        try:
+            result = client.auth.refresh_session(refresh)
+            if result.session:
+                access = result.session.access_token
+                user = result.user
+                save_session(request, response, result.session)
+        except AuthApiError:
+            pass
+
+    if user is None:
+        response.delete_cookie("mw_access")
+        response.delete_cookie("mw_refresh")
+        return None, None
+
+    client.postgrest.auth(access)
+    return client, user
+
+
+def require_account(request, response):
+    client, user = account_session(request, response)
+    if user is None:
+        raise HTTPException(401, "Please log in")
+    return client, str(user.id)
+
+
+@app.get("/login")
+def login_page(request: Request):
+    return templates.TemplateResponse(request=request, name="account.html", context={"signup": False})
+
+
+@app.get("/signup")
+def signup_page(request: Request):
+    return templates.TemplateResponse(request=request, name="account.html", context={"signup": True})
+
+
+@app.get("/settings")
+def settings_page(request: Request):
+    return templates.TemplateResponse(request=request, name="settings.html")
+
+
+@app.post("/api/signup")
+def signup(data: SignupDetails, request: Request, response: Response):
+    protect_origin(request)
+    client = account_client()
+    options = {"data": {"username": data.username}}
+    if request.url.hostname in ("localhost", "127.0.0.1") and request.url.port == 8000:
+        options["email_redirect_to"] = f"http://{request.url.hostname}:8000/login"
+    try:
+        result = client.auth.sign_up({
+            "email": data.email, "password": data.password,
+            "options": options
+        })
+    except AuthApiError:
+        raise HTTPException(400, "Could not sign up. Check your email, password and choose an unused username.")
+
+    if result.session:
+        save_session(request, response, result.session)
+        return {"signed_in": True}
+    return {"signed_in": False, "message": "Check your email to verify your account, then log in."}
+
+
+@app.post("/api/login")
+def login(data: LoginDetails, request: Request, response: Response):
+    protect_origin(request)
+    client = account_client()
+    try:
+        result = client.auth.sign_in_with_password({"email": data.email, "password": data.password})
+    except AuthApiError:
+        raise HTTPException(401, "Invalid email or password, or email is not verified.")
+    if not result.session:
+        raise HTTPException(401, "Could not log in")
+    save_session(request, response, result.session)
+    return {"signed_in": True}
+
+
+@app.post("/api/logout")
+def logout(request: Request, response: Response):
+    protect_origin(request)
+    if accounts_configured():
+        client = account_client()
+        access = request.cookies.get("mw_access")
+        refresh = request.cookies.get("mw_refresh")
+        if access and refresh:
+            try:
+                client.auth.set_session(access, refresh)
+                client.auth.sign_out({"scope": "local"})
+            except AuthApiError:
+                pass
+    response.delete_cookie("mw_access")
+    response.delete_cookie("mw_refresh")
+    return {"signed_in": False}
+
+
+@app.get("/api/library")
+def personal_library(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    client, user = account_session(request, response)
+    if user is None:
+        return {"user": None, "configured": accounts_configured()}
+
+    profile = client.table("profiles").select("username, watch_order").eq("user_id", str(user.id)).single().execute().data
+    entries = client.table("library").select("*").eq("user_id", str(user.id)).order("updated_at", desc=True).execute().data
+    watched = {entry["movie_id"] for entry in entries if entry["watched"]}
+    ordered = sorted(db_cache, key=lambda movie: movie["timeline_order"]) if profile["watch_order"] == "timeline" else db_cache
+    next_movie = next((movie["id"] for movie in ordered if movie["id"] not in watched), None)
+
+    return {"user": profile, "library": entries, "next": next_movie}
+
+
+@app.post("/api/library/{movie_id}")
+def update_library(movie_id: int, data: LibraryUpdate, request: Request, response: Response):
+    protect_origin(request)
+    if movie_id not in catalog:
+        raise HTTPException(404, "Title not found")
+    client, user_id = require_account(request, response)
+    values = data.model_dump(exclude_none=True)
+    if "position" in values:
+        values["progress_recorded"] = True
+    if catalog[movie_id]["media_type"] == "movie" and "episode" in values:
+        values["episode"] = 1
+
+    if not values:
+        raise HTTPException(400, "No changes supplied")
+
+    values.update({"user_id": user_id, "movie_id": movie_id, "updated_at": datetime.now(timezone.utc).isoformat()})
+    client.table("library").upsert(values, on_conflict="user_id,movie_id", default_to_null=False).execute()
+    return {"ok": True}
+
+
+@app.post("/api/settings")
+def save_settings(data: SettingsUpdate, request: Request, response: Response):
+    protect_origin(request)
+    client, user_id = require_account(request, response)
+    client.table("profiles").update({"watch_order": data.watch_order}).eq("user_id", user_id).execute()
+    return {"ok": True}
+
+
 class PartySelection(BaseModel):
     movie_id: int
     episode: int = Field(default=1, ge=1, le=10000)
@@ -91,6 +303,7 @@ class PartySelection(BaseModel):
 rooms = {}
 catalog = {movie["id"]: movie for movie in db_cache}
 PARTY_PAUSE_TIMEOUT = 600
+PARTY_REACTIONS = {"👍", "❤️", "😂", "😮", "👏", "🔥", "😢", "🎉"}
 
 def selection(movie_id, episode=1):
     movie = catalog.get(movie_id)
@@ -127,6 +340,24 @@ async def send_members(room):
         "type": "members",
         "members": list(room["members"].values())
     })
+
+
+async def send_question(room):
+    question = room["question"]
+    if question is None:
+        return
+
+    participants = [person for person in room["members"].values() if not person["host"]]
+    for socket, person in list(room["members"].items()):
+        data = {"type": "question", "id": question["id"], "text": question["text"], "options": question["options"],
+                "closed": question["closed"], "answered": question["answers"].get(person["id"]), "total": len(participants)}
+        if person["host"]:
+            data["results"] = [{"name": guest["name"], "answer": question["answers"].get(guest["id"])} for guest in participants]
+            data["correct"] = question["correct"]
+        try:
+            await socket.send_json(data)
+        except (RuntimeError, WebSocketDisconnect, OSError):
+            room["members"].pop(socket, None)
 
 
 async def expire_paused_room(room_id, room):
@@ -181,7 +412,8 @@ async def create_party(data: PartySelection):
         "updated": now,
         "active": now,
         "messages": [],
-        "pause_timer": None
+        "pause_timer": None,
+        "question": None
     }
 
     start_pause_timer(room_id, rooms[room_id])
@@ -235,9 +467,12 @@ async def party_socket(socket: WebSocket, room_id: str):
             "messages": room["messages"]
         })
         await send_members(room)
+        if room["question"] is not None:
+            await send_question(room)
 
         last_message = 0
         last_playback = 0
+        last_reaction = 0
         while True:
             data = await socket.receive_json()
             if rooms.get(room_id) is not room:
@@ -264,6 +499,38 @@ async def party_socket(socket: WebSocket, room_id: str):
                 room["messages"].append(message)
                 room["messages"] = room["messages"][-100:]
                 await broadcast(room, {"type": "chat", "message": message})
+
+            elif data.get("type") == "reaction" and now - last_reaction >= 0.5:
+                emoji = data.get("emoji")
+                if isinstance(emoji, str) and emoji in PARTY_REACTIONS:
+                    last_reaction = now
+                    await broadcast(room, {"type": "reaction", "emoji": emoji, "name": name})
+
+            elif data.get("type") == "question" and host:
+                text = data.get("text")
+                options = data.get("options")
+                correct = data.get("correct")
+                if not isinstance(text, str) or not text.strip() or len(text) > 240:
+                    continue
+                if not isinstance(options, list) or len(options) != 4 or any(not isinstance(option, str) or not option.strip() or len(option) > 100 for option in options):
+                    continue
+                if type(correct) is not int or not 0 <= correct < 4:
+                    continue
+                room["question"] = {"id": token_urlsafe(9), "text": text.strip(), "options": [option.strip() for option in options],
+                                    "correct": correct, "answers": {}, "closed": False}
+                await send_question(room)
+
+            elif data.get("type") == "answer" and not host:
+                question = room["question"]
+                answer = data.get("answer")
+                if question and not question["closed"] and question["id"] == data.get("id") and type(answer) is int and 0 <= answer < 4:
+                    if member["id"] not in question["answers"]:
+                        question["answers"][member["id"]] = answer
+                        await send_question(room)
+
+            elif data.get("type") == "close-question" and host and room["question"]:
+                room["question"]["closed"] = True
+                await send_question(room)
 
             elif data.get("type") == "movie" and host:
                 try:
@@ -333,3 +600,5 @@ async def party_socket(socket: WebSocket, room_id: str):
                 start_pause_timer(room_id, room)
 
             await send_members(room)
+            if room["question"] is not None:
+                await send_question(room)

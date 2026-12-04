@@ -12,14 +12,14 @@
         <form class="search" action="/" method="get" role="search">
             <input type="search" name="q" placeholder="Search movies and series" aria-label="Search movies and series" autocomplete="off">
         </form>
-        <a class="nav-link" href="/">Home</a>
+        {% include 'account_nav.html' %}
     </header>
 
     <main class="watch-page">
         <div class="watch-title">
             <h1>{{ title }}</h1>
             <a class="imdb-rating" id="imdb-rating" href="https://www.imdb.com/title/{{ id }}/" target="_blank" rel="noopener" data-id="{{ id }}" data-type="{{ movie.media_type }}" title="View IMDb rating">
-                <span class="imdb-icon">IMDb</span>
+                <img class="imdb-logo" src="https://upload.wikimedia.org/wikipedia/commons/6/69/IMDB_Logo_2016.svg" alt="IMDb">
                 <span id="rating-value">—</span>
             </a>
         </div>
@@ -39,9 +39,9 @@
         </form>
         {% endif %}
 
-        <iframe
+        <iframe id="watch-player"
             {% if movie.media_type == 'series' %}
-            src="https://bingeapi.st/embed/tv/{{ id }}/{{ season }}/{{ episode }}?sub_lang=eng&sub_os=1&color=3b82f6&bg=5675a9&right_click=0"
+            src="https://bingeapi.st/embed/tv/{{ id }}/{{ season }}/{{ episode }}?sub_lang=eng&sub_os=1&color=3b82f6&bg=5675a9&right_click=0&episodes=0&next=0&autonext=0"
             {% else %}
             src="https://bingeapi.st/embed/movie/{{ id }}?sub_lang=eng&sub_os=1&color=3b82f6&bg=5675a9&right_click=0"
             {% endif %}
@@ -52,15 +52,23 @@
             allowfullscreen>
         </iframe>
 
-        <button class="party-button" id="start-party" type="button" data-movie-id="{{ movie.id }}" data-episode="{{ episode or 1 }}">Start watch party</button>
+        <div class="watch-actions">
+            <button class="party-button" id="start-party" type="button" data-movie-id="{{ movie.id }}" data-episode="{{ episode or 1 }}">Start watch party</button>
+            <button class="party-button secondary-button" id="add-watchlist" hidden>Add to watchlist</button>
+            <button class="party-button secondary-button" id="mark-watched" hidden>Mark watched</button>
+            <span class="party-hint" id="progress-status"></span>
+        </div>
 
         <p class="watch-description">{{ movie.description }}</p>
     </main>
+    <script src="/static/account.js"></script>
+    <script src="/static/watch.js"></script>
     <script>
         const rating = document.querySelector("#imdb-rating");
         fetch("https://v3-cinemeta.strem.io/meta/" + rating.dataset.type + "/" + rating.dataset.id + ".json")
             .then(response => response.ok ? response.json() : null)
             .then(data => {
+                window.watchMetadata = data?.meta || null;
                 const value = Number(data?.meta?.imdbRating);
                 if (value > 0 && value <= 10) {
                     document.querySelector("#rating-value").textContent = value.toFixed(1) + "/10";

@@ -13,12 +13,27 @@
         <form class="search" action="/" method="get" role="search">
             <input type="search" id="search" name="q" placeholder="Search movies and series" aria-label="Search movies and series" autocomplete="off">
         </form>
-        <a class="nav-link" href="/">Home</a>
+        {% include 'account_nav.html' %}
     </header>
 
     <main>
+        <section class="catalog personal-catalog" id="next-catalog" hidden>
+            <div class="personal-heading"><h2>Next</h2><button class="party-button" id="skip-next" hidden>Skip / Mark watched</button></div>
+            <div class="movies" id="next-movies"></div>
+            <p class="personal-empty" id="next-empty" hidden>You're all caught up!</p>
+        </section>
+        <section class="catalog personal-catalog" id="continue-catalog" hidden>
+            <h2>Continue Watching</h2>
+            <div class="movies" id="continue-movies"></div>
+            <p class="personal-empty" id="continue-empty" hidden>Your saved progress will appear here.</p>
+        </section>
+        <section class="catalog personal-catalog" id="watchlist-catalog" hidden>
+            <h2>Watchlist</h2>
+            <div class="movies" id="watchlist-movies"></div>
+            <p class="personal-empty" id="watchlist-empty" hidden>Add movies and series to your watchlist.</p>
+        </section>
         {% for phase, movies in catalogs.items() %}
-        <section class="catalog">
+        <section class="catalog phase-catalog">
             <h2>{{ phase }}</h2>
 
             <div class="catalog-row">
@@ -26,13 +41,14 @@
 
                 <div class="movies">
                     {% for movie in movies %}
-                    <a class="movie" href="/watch/{{ movie.imdb_id }}{% if movie.media_type == 'series' %}?season={{ movie.season }}&amp;episode=1{% endif %}">
+                    <a class="movie" data-movie-id="{{ movie.id }}" data-type="{{ movie.media_type }}" data-season="{{ movie.season or '' }}" href="/watch/{{ movie.imdb_id }}{% if movie.media_type == 'series' %}?season={{ movie.season }}&amp;episode=1{% endif %}">
                         <img src="{{ movie.thumbnail_url }}"
                              alt="{{ movie.title }}"
                              loading="lazy">
 
                         <div class="movie-info">
                             <h3>{{ movie.title }}</h3>
+                            <p>{{ movie.description }}</p>
                         </div>
                     </a>
                     {% endfor %}
@@ -46,19 +62,74 @@
         <p id="no-results" hidden>No movies or series found.</p>
     </main>
 
+    <script src="/static/account.js"></script>
     <script>
         const search = document.querySelector("#search");
         const catalogs = document.querySelectorAll(".catalog");
-        const movies = document.querySelectorAll(".catalog .movie");
+        const movies = document.querySelectorAll(".phase-catalog .movie");
         const results = document.querySelector("#search-results");
         const noResults = document.querySelector("#no-results");
+        let libraryData = null;
+
+        function libraryCard(id, entry) {
+            const original = Array.from(movies).find(movie => Number(movie.dataset.movieId) === id);
+            if (!original) return null;
+            const card = original.cloneNode(true);
+            if (entry && card.dataset.type === "series") {
+                const url = new URL(card.href);
+                url.searchParams.set("episode", entry.episode);
+                card.href = url.pathname + url.search;
+            }
+            if (entry?.progress_recorded && !entry.watched && entry.duration > 0) {
+                const progress = document.createElement("progress");
+                progress.className = "card-progress";
+                progress.max = entry.duration;
+                progress.value = Math.min(entry.position, entry.duration);
+                card.appendChild(progress);
+            }
+            return card;
+        }
+
+        function renderLibrary(data) {
+            libraryData = data;
+            if (!data.user) return;
+
+            const entries = data.library;
+            const next = document.querySelector("#next-movies");
+            const watching = document.querySelector("#continue-movies");
+            const watchlist = document.querySelector("#watchlist-movies");
+            next.replaceChildren();
+            watching.replaceChildren();
+            watchlist.replaceChildren();
+
+            if (data.next) {
+                const card = libraryCard(data.next, entries.find(entry => entry.movie_id === data.next));
+                if (card) next.appendChild(card);
+            }
+            entries.forEach(entry => {
+                if (entry.progress_recorded && !entry.watched) {
+                    const card = libraryCard(entry.movie_id, entry);
+                    if (card) watching.appendChild(card);
+                }
+                if (entry.in_watchlist) {
+                    const card = libraryCard(entry.movie_id, entry);
+                    if (card) watchlist.appendChild(card);
+                }
+            });
+
+            document.querySelector("#skip-next").hidden = !next.children.length;
+            document.querySelector("#next-empty").hidden = next.children.length > 0;
+            document.querySelector("#continue-empty").hidden = watching.children.length > 0;
+            document.querySelector("#watchlist-empty").hidden = watchlist.children.length > 0;
+            filterMovies();
+        }
 
         function filterMovies() {
             const query = search.value.toLowerCase().trim();
             results.replaceChildren();
 
             catalogs.forEach(catalog => {
-                catalog.hidden = query !== "";
+                catalog.hidden = query !== "" || (catalog.classList.contains("personal-catalog") && !libraryData?.user);
             });
 
             if (query) {
@@ -78,6 +149,19 @@
         search.value = new URLSearchParams(location.search).get("q") || "";
         search.addEventListener("input", filterMovies);
         filterMovies();
+        accountReady.then(renderLibrary);
+        document.querySelector("#skip-next").onclick = async function () {
+            if (!libraryData?.next) return;
+            this.disabled = true;
+            try {
+                await accountPost("/api/library/" + libraryData.next, {watched: true});
+                renderLibrary(await loadAccount());
+            } catch (error) {
+                alert(error.message);
+            } finally {
+                this.disabled = false;
+            }
+        };
 
         document.querySelectorAll(".catalog-row").forEach(row => {
             const movies = row.querySelector(".movies");

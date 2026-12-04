@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Settings | Marvel Watch</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <header class="header">
+        <img src="https://upload.wikimedia.org/wikipedia/commons/b/b9/Marvel_Logo.svg" height="50" alt="Marvel">
+        {% include 'account_nav.html' %}
+    </header>
+    <main class="account-page">
+        <h1>Settings</h1>
+        <form class="account-form" id="settings-form" hidden>
+            <label for="watch-order">Watch order</label>
+            <select id="watch-order" name="watch_order">
+                <option value="timeline">Chronological timeline</option>
+                <option value="phase">MCU phase catalog order</option>
+            </select>
+            <button class="party-button" type="submit">Save settings</button>
+        </form>
+        <p id="settings-status" role="status"></p>
+    </main>
+    <script src="/static/account.js"></script>
+    <script>
+        const form = document.querySelector("#settings-form");
+        const status = document.querySelector("#settings-status");
+        accountReady.then(data => {
+            if (!data.user) {
+                status.textContent = "Log in to change your watch order.";
+                return;
+            }
+            document.querySelector("#watch-order").value = data.user.watch_order;
+            form.hidden = false;
+        });
+        form.onsubmit = async event => {
+            event.preventDefault();
+            try {
+                await accountPost("/api/settings", {watch_order: document.querySelector("#watch-order").value});
+                status.textContent = "Settings saved.";
+            } catch (error) {
+                status.textContent = error.message;
+            }
+        };
+    </script>
+</body>
+</html>

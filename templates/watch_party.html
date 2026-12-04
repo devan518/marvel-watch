@@ -9,7 +9,7 @@
 <body>
     <header class="header">
         <img src="https://upload.wikimedia.org/wikipedia/commons/b/b9/Marvel_Logo.svg" height="50">
-        <a class="nav-link" href="/">Home</a>
+        {% include 'account_nav.html' %}
     </header>
 
     <main class="party-page" data-id="{{ party_id }}">
@@ -44,9 +44,39 @@
                         <button class="party-button">Watch together</button>
                     </form>
 
-                    <iframe id="party-player" title="Watch party player" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>
+                    <div class="party-player-wrap">
+                        <iframe id="party-player" title="Watch party player" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>
+                        <div id="reaction-overlay" aria-live="polite"></div>
+                    </div>
                     <p class="party-hint" id="sync-status">Waiting for player...</p>
-                    <button class="party-button" id="resync">Resync playback</button>
+                    <div class="party-toolbar">
+                        <button class="party-button" id="resync">Resync playback</button>
+                        <button class="party-button secondary-button" id="reaction-button" type="button">😀 React</button>
+                        <button class="party-button secondary-button" id="question-button" type="button" hidden>Ask a question</button>
+                    </div>
+                    <div class="reaction-picker" id="reaction-picker" hidden>
+                        {% for emoji in ['👍', '❤️', '😂', '😮', '👏', '🔥', '😢', '🎉'] %}
+                        <button type="button" data-emoji="{{ emoji }}">{{ emoji }}</button>
+                        {% endfor %}
+                    </div>
+                    <form class="question-panel" id="question-form" hidden>
+                        <h3>Ask the watch party</h3>
+                        <input id="question-text" placeholder="Question" maxlength="240" required>
+                        {% for number in range(4) %}
+                        <input class="question-option" placeholder="Option {{ number + 1 }}" maxlength="100" required>
+                        {% endfor %}
+                        <label>Correct answer <select id="correct-option">
+                            {% for number in range(4) %}<option value="{{ number }}">Option {{ number + 1 }}</option>{% endfor %}
+                        </select></label>
+                        <button class="party-button">Send question</button>
+                    </form>
+                    <section class="question-panel" id="question-panel" hidden>
+                        <h3 id="question-heading"></h3>
+                        <div id="question-answers"></div>
+                        <p id="question-status" role="status"></p>
+                        <div id="question-results"></div>
+                        <button class="party-button secondary-button" id="close-question" hidden>Close question</button>
+                    </section>
                 </section>
 
                 <aside class="party-chat">
@@ -69,6 +99,7 @@
         </div>
     </main>
 
+    <script src="/static/account.js"></script>
     <script src="/static/watch_party.js"></script>
 </body>
 </html>
